@@ -1,3 +1,5 @@
+dataset/US_VitalStatistics/
+test.ipynb
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
