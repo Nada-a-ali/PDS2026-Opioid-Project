@@ -1,0 +1,15 @@
+# Python cache
+__pycache__/
+*.pyc
+
+# Virtual environments
+.venv/
+venv/
+arcos-env/
+
+# Large source and intermediate datasets
+*.zip
+*.parquet
+
+# macOS files
+.DS_Store
