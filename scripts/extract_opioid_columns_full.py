@@ -13,27 +13,27 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-
 # File paths and configuration
 SCRIPT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = SCRIPT_DIR.parent
 
 INPUT_ZIP = Path(
     os.environ.get(
         "ARCOS_INPUT_ZIP",
-        str(Path.home() / "Downloads" / "arcos_all.zip"),
+        str(PROJECT_DIR / "data" / "raw" / "arcos_all.zip"),
     )
 ).expanduser()
 
 OUTPUT_PARQUET = Path(
     os.environ.get(
         "ARCOS_OUTPUT_PARQUET",
-        str(Path.home() / "Downloads" / "arcos_mme_selected_columns.parquet"),
+        str(PROJECT_DIR / "data" / "processed" / "arcos_mme_selected_columns.parquet"),
     )
 ).expanduser()
 
 BATCH_SIZE = 100_000
 
-# Columns needed from the shipment data for analysis preparation 
+# Columns needed from the shipment data for analysis preparation
 SELECTED_COLUMNS = [
     "BUYER_DEA_NO",
     "BUYER_BUS_ACT",
@@ -66,7 +66,7 @@ def main():
     if not INPUT_ZIP.is_file():
         raise FileNotFoundError(
             f"ZIP file not found: {INPUT_ZIP}\n"
-            "Update INPUT_ZIP to its full path on the library computer."
+            "Set ARCOS_INPUT_ZIP to the location of arcos_all.zip."
         )
 
     start = time.time()
@@ -74,6 +74,7 @@ def main():
     chunk_count = 0
     invalid_numeric = {col: 0 for col in NUMERIC_COLUMNS}
     writer = None
+    OUTPUT_PARQUET.parent.mkdir(parents=True, exist_ok=True)
     temp_output = OUTPUT_PARQUET.with_name(OUTPUT_PARQUET.name + ".partial")
 
     try:
@@ -107,8 +108,21 @@ def main():
                     for col in NUMERIC_COLUMNS:
                         raw = chunk[col].str.strip()
                         converted = pd.to_numeric(raw, errors="coerce")
-                        invalid_numeric[col] += int(((raw != "") & converted.isna()).sum())
+                        invalid_numeric[col] += int(
+                            ((raw != "") & converted.isna()).sum()
+                        )
                         chunk[col] = converted.astype("float64")
+
+                    # Verify that the selected columns are in the expected order
+                    if chunk.columns.tolist() != SELECTED_COLUMNS:
+                        raise ValueError("Unexpected column order")
+
+                    # Verify that numeric columns have the expected data types
+                    if not all(
+                        pd.api.types.is_float_dtype(chunk[col])
+                        for col in NUMERIC_COLUMNS
+                    ):
+                        raise TypeError("Numeric columns have incorrect data types")
 
                     table = pa.Table.from_pandas(chunk, preserve_index=False)
                     if writer is None:
@@ -119,7 +133,10 @@ def main():
                     total_rows += len(chunk)
                     chunk_count += 1
                     if chunk_count % 10 == 0:
-                        print(f"Processed {total_rows:,} rows ({chunk_count:,} chunks)", flush=True)
+                        print(
+                            f"Processed {total_rows:,} rows ({chunk_count:,} chunks)",
+                            flush=True,
+                        )
 
         if total_rows == 0:
             raise ValueError("The source TSV contained no data rows.")
@@ -137,9 +154,19 @@ def main():
     print(f"Output: {OUTPUT_PARQUET}")
     print(f"Elapsed time: {(time.time() - start) / 60:.1f} minutes")
     print("Nonblank numeric values that could not be parsed:", invalid_numeric)
+
+    # Validate final Parquet output
     result = pq.ParquetFile(OUTPUT_PARQUET)
+
+    if result.metadata.num_rows != total_rows:
+        raise ValueError("Output row count mismatch")
+
+    if result.schema_arrow.names != SELECTED_COLUMNS:
+        raise ValueError("Output columns do not match selected columns")
+
     print("Output rows (metadata):", result.metadata.num_rows)
     print("Output columns:", result.schema_arrow.names)
+    print("Final output validation passed.")
 
 
 if __name__ == "__main__":
