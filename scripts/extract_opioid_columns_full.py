@@ -1,6 +1,12 @@
 """Extract ARCOS shipment columns directly from a ZIP archive, in batches.
 
-Set INPUT_ZIP to the actual location of arcos_all.zip on your computer.
+By default, input and output files use project-relative paths:
+- Input: data/raw/arcos_all.zip
+- Output: data/processed/arcos_mme_selected_columns.parquet
+
+Set ARCOS_INPUT_ZIP and ARCOS_OUTPUT_PARQUET environment variables
+to override these default locations.
+
 The ZIP is streamed; its large TSV is never fully decompressed onto disk.
 """
 
