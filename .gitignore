@@ -10,8 +10,8 @@ arcos-env/
 # Large source and intermediate datasets
 *.zip
 *.parquet
+dataset/US_VitalStatistics/
 
 # macOS files
 .DS_Store
 
-dataset/US_VitalStatistics/
