@@ -53,6 +53,9 @@ mortality_int["County Code"] = (
     mortality_int["County Code"].astype("string").str.strip().str.zfill(5)
 )
 
+# Verify all mortality county codes contain exactly five digits
+assert mortality_int["County Code"].str.fullmatch(r"\d{5}").fillna(False).all(), "Invalid County Code detected."
+
 # Convert death counts to numeric, preserving missing values as NaN
 mortality_int["Deaths"] = pd.to_numeric(
     mortality_int["Deaths"], errors="coerce"
