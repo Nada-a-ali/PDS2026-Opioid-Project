@@ -48,9 +48,20 @@ mortality_int = mortality_int[
     mortality_int["Drug/Alcohol Induced Cause Code"].isin(["D1", "D2", "D3", "D4"])
 ].copy()
 
-# Check for non-numeric death count
+# Standardize County Code to five-character FIPS strings
+mortality_int["County Code"] = (
+    mortality_int["County Code"].astype("string").str.strip().str.zfill(5)
+)
+
+# Convert death counts to numeric, preserving missing values as NaN
+mortality_int["Deaths"] = pd.to_numeric(
+    mortality_int["Deaths"], errors="coerce"
+)
+
+# Check missing death counts after conversion
 print(
-    f'Number of missing values within Death columns: {len(mortality_int[pd.to_numeric(mortality_int["Deaths"], errors="coerce").isna()])}'
+    f'Number of missing death counts: '
+    f'{mortality_int["Deaths"].isna().sum()}'
 )
 
 # 1.3 Transform from long to wide
@@ -85,6 +96,8 @@ mortality_wide["County"] = mortality_wide["County"].replace(
     }
 )
 
+# Export mortality dataset to Parquet
+mortality_wide.to_parquet("dataset/intermediate/mortality_wide.parquet", index=False)
 
 # 2. Population Data
 # 2.1 Import population datasets
@@ -166,27 +179,53 @@ pop_full = pd.concat(
     ignore_index=True,
 )
 
-# Import national state FIPS codes
-state_fips = pd.read_csv("dataset/raw/national_state2020.txt", sep="|", dtype=str)
+# Standardize La Salle Parish in Lousiana across datasets
+pop_full["County"] = pop_full["County"].replace("LaSalle Parish", "La Salle Parish")
 
-# Merge state code
+# 3. FIPS Data
+# 3.1 Clean and transform FIPS data before merging
+
+# Import national state and county FIPS codes
+state_fips = pd.read_csv("https://walkerke.r-universe.dev/tigris/data/fips_codes/csv", dtype=str)
+
+# Combine state and county code to create 5 digit FIPS
+state_fips["County Code"] = state_fips["state_code"] + state_fips["county_code"]
+
+# Standardize name in the FIPS reference table to match population data
+state_fips["county"] = state_fips["county"].replace("Dona Ana County", "Doña Ana County")
+state_fips["county"] = state_fips["county"].replace("LaSalle Parish", "La Salle Parish")
+
+# Exclude U.S. territories and county equivalents outside the study period
+state_fips = state_fips.loc[
+    ~state_fips["state"].isin(["PR", "GU", "AS", "MP", "VI", "UM"]) &
+    ~state_fips["County Code"].isin([
+        # Historical county equivalents retired before 2003
+        "02231", "12025", "30113", "51780", "51560",
+        # Connecticut planning regions introduced in 2022
+        "09110", "09120", "09130", "09140", "09150",
+        "09160", "09170", "09180", "09190"
+    ])
+].copy()
+
+# Verify all county codes contain exactly five digits
+assert state_fips["County Code"].str.fullmatch(r"\d{5}").fillna(False).all(), "Invalid County Code detected."
+
+# 3.2 Merge state & county code into the population dataset
+# There will be some unmatch county from Alaska, which will eventually get drop in the final merge
 pop_full = pop_full.merge(
-    state_fips[["STATE", "STATE_NAME"]],
-    left_on="STNAME",
-    right_on="STATE_NAME",
+    state_fips[["state", "state_code", "state_name", "county_code", "county", "County Code"]],
+    left_on=["STNAME", "County"],
+    right_on=["state_name", "county"],
     how="left",
     validate="many_to_one",
     indicator=True,
 )
 
-# Raise error if any observations failed to match
-assert (pop_full["_merge"] == "both").all(), "Unmatched states"
-
 # Remove temporary columns
-pop_full = pop_full.drop(columns=["STATE_NAME", "_merge"])
+pop_full = pop_full.drop(columns=["state_name","county", "_merge"])
 
 # Update name of state variables
-pop_full = pop_full.rename(columns={"STATE": "State"})
+pop_full = pop_full.rename(columns={"state": "State"})
 
 # Validate unique State-County-Year combinations
 assert not pop_full.duplicated(
@@ -201,11 +240,14 @@ pop_full = pop_full.sort_values(["STNAME", "County", "Year"]).reset_index(drop=T
 
 print(f"Total observations after appending population data: {pop_full.shape}")
 
-# 3. Merge between mortality and population data
+# Export full population dataset to Parquet
+pop_full.to_parquet("dataset/intermediate/pop_full.parquet", index=False)
+
+# 4. Merge between mortality and population data
 mortality_pop = mortality_wide.merge(
     pop_full,
-    left_on=["State", "County", "Year"],
-    right_on=["State", "County", "Year"],
+    left_on=["State", "County", "Year", "County Code"],
+    right_on=["State", "County", "Year", "County Code"],
     how="left",
     validate="one_to_one",
     indicator=True,
@@ -214,11 +256,25 @@ mortality_pop = mortality_wide.merge(
 # Check final merge results
 print(mortality_pop["_merge"].value_counts())
 
+# Summarize unmatched county-years by state and merge status
+print(mortality_pop.loc[mortality_pop["_merge"] != "both"]
+      .groupby(["State", "_merge"], observed=True).size())
+
+# Check and display county-years with missing population
+print("County-years with missing population:", mortality_pop["Population"].isna().sum())
+print(mortality_pop.loc[mortality_pop["Population"].isna()])
+
+# Remove temporary columns
+mortality_pop = mortality_pop.drop(columns=["_merge"])
+
 # Count unique State-County combinations in both datasets
-print("Unique counties in mortality:", mortality_wide[["State", "County"]].drop_duplicates().shape[0])
-print("Unique counties in population:", pop_full[["State", "County"]].drop_duplicates().shape[0])
+print("Unique counties in mortality:", mortality_wide[["State", "County", "County Code"]].drop_duplicates().shape[0])
+print("Unique counties in population:", pop_full[["State", "County", "County Code"]].drop_duplicates().shape[0])
 
 # Count unique State-County-Year combinations
 print("Unique State-County-Year combinations in mortality:", mortality_wide[["State", "County", "Year"]].drop_duplicates().shape[0])
 print("Unique State-County-Year combinations in population:", pop_full[["State", "County", "Year"]].drop_duplicates().shape[0])
 print("Unique State-County-Year combinations in merged data:", mortality_pop[["State", "County", "Year"]].drop_duplicates().shape[0])
+
+# Export merged mortality and population dataset to Parquet
+mortality_pop.to_parquet("dataset/intermediate/mortality_pop.parquet", index=False)
