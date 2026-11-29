@@ -290,20 +290,28 @@ def main():
         variants += [("deaths: always-observed counties", dict(controls=cfg["controls"], balanced=True))]
         if state == "FL":
             variants += [("excluding 2010", dict(controls=cfg["controls"], drop_years=(2010,)))]
+        if "mme_per_capita_incl_bup" in panel.columns:
+            variants += [("shipments incl. buprenorphine", dict(controls=cfg["controls"], incl_bup=True))]
         for name, opts in variants:
             sample = prepare_sample(panel, state, cfg["policy_year"], opts["controls"],
                                     min_pop=opts.get("min_pop"), drop_years=opts.get("drop_years", ()))
             for outcome in OUTCOMES:
+                if opts.get("incl_bup"):
+                    if outcome != "mme_per_capita":
+                        continue
+                    sample_ = sample.assign(mme_per_capita=sample["mme_per_capita_incl_bup"])
+                else:
+                    sample_ = sample
                 if opts.get("balanced"):
                     if outcome != "deaths_per_100k":
                         continue
                     n_years = sample["Year"].nunique()
-                    complete = sample.groupby("county_id")[outcome].transform(
+                    complete = sample_.groupby("county_id")[outcome].transform(
                         lambda x: len(x) == n_years and x.notna().all()
                     )
-                    s_ = sample[complete]
+                    s_ = sample_[complete]
                 else:
-                    s_ = sample
+                    s_ = sample_
                 d = diff_in_diff(s_, outcome, year_fe=opts.get("year_fe", False))
                 d.insert(0, "variant", name)
                 d.insert(0, "outcome", outcome)
