@@ -218,8 +218,8 @@ def add_census_names_to_arcos(arcos, population):
     # Several ARCOS spellings can map to one county, so add them up
     return (
         matched.dropna(subset=["County"])
-        .groupby(["State", "County", "Year"], as_index=False)[["mme_total", "n_shipments"]]
-        .sum()
+        .groupby(["State", "County", "Year"], as_index=False)[["mme_total", "mme_total_incl_bup", "n_shipments"]]
+        .sum(min_count=1)  # keep NaN when no spelling has a value
     )
 
 
@@ -256,6 +256,7 @@ def build_panel(population, deaths, arcos):
 
     panel["deaths_per_100k"] = panel["reported_overdose_deaths"] / panel["Population"] * 100_000
     panel["mme_per_capita"] = panel["mme_total"] / panel["Population"]
+    panel["mme_per_capita_incl_bup"] = panel["mme_total_incl_bup"] / panel["Population"]
 
     avg_pop = panel.groupby(["State", "County"])["Population"].transform("mean")
     panel["avg_population"] = avg_pop
@@ -273,7 +274,7 @@ def check(panel, arcos_years):
     assert set(panel["Year"]) == set(YEARS), "Unexpected years"
     assert (panel["Population"] > 0).all(), "Non-positive population"
     assert {"FL", "WA"} <= set(panel["State"]), "Policy states missing"
-    for col in ["deaths_per_100k", "mme_per_capita"]:
+    for col in ["deaths_per_100k", "mme_per_capita", "mme_per_capita_incl_bup"]:
         values = panel[col].dropna()
         assert np.isfinite(values).all(), f"Non-finite values in {col}"
         assert (values >= 0).all(), f"Negative values in {col}"

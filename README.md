@@ -17,6 +17,7 @@ scripts/extract_opioid_columns_full.py   ARCOS zip -> shipment-level parquet (se
 mortality_pop.py                          CDC mortality + Census population -> dataset/intermediate/
 arcos_county_year.py                      shipment parquet -> MME per county-year
 merge_data.py                             population + mortality + ARCOS -> final county-year panel
+analysis.py                               pre-post + difference-in-differences: figures and result tables
 dataset/raw/                              Census population files
 dataset/US_VitalStatistics/               CDC mortality files (not in Git; add locally)
 dataset/intermediate/                     cleaned tables (parquet)
@@ -47,7 +48,8 @@ Run from the repository root, in this order:
    ```
    python mortality_pop.py
    ```
-3. **Aggregate ARCOS to county-years** (reads the parquet from `~/Downloads` by default):
+3. **Aggregate ARCOS to county-years.** By default this reads `dataset/raw/arcos_mme_selected_columns.parquet`
+   (not tracked by Git); set `ARCOS_SHIPMENTS_PARQUET` if the file is elsewhere:
    ```
    ARCOS_SHIPMENTS_PARQUET=path/to/arcos_mme_selected_columns.parquet python arcos_county_year.py
    ```
@@ -57,7 +59,15 @@ Run from the repository root, in this order:
    python merge_data.py
    ```
 
-Output: `dataset/final/analysis_county_year.parquet`, one row per county-year (2003-2015), with
+5. **Run the analysis:**
+   ```
+   python analysis.py
+   ```
+   Writes the diff-in-diff and pre-post figures to `outputs/figures/` and the estimates to
+   `outputs/` (main results, point-in-time effects, robustness checks, mortality missingness).
+   Policy years and control states are set in `POLICIES` at the top of the script.
+
+Final dataset: `dataset/final/analysis_county_year.parquet`, one row per county-year (2003-2015), with
 population, FIPS, reported overdose deaths, MME totals, `deaths_per_100k`, `mme_per_capita`,
 and an `above_pop_cutoff` flag.
 
