@@ -1,16 +1,19 @@
 """Aggregate ARCOS shipments to total MME per county-year.
 
 Input:  the shipment-level parquet written by scripts/extract_opioid_columns_full.py
-        (one row per shipment, ~6 GB). Set ARCOS_SHIPMENTS_PARQUET to its location.
+        (one row per shipment, ~6 GB). Read from dataset/raw/ by default; set
+        ARCOS_SHIPMENTS_PARQUET to use another location.
 Output: dataset/intermediate/arcos_county_year.parquet
-        columns: State, arcos_county, Year, mme_total, n_shipments
+        columns: State, arcos_county, Year, mme_total, mme_total_incl_bup, n_shipments
+        (mme_total_incl_bup includes buprenorphine, for a robustness check)
 
 Shipment measure (proposed to the team; see "Measure" below):
     mme_total for a county-year = sum of MME over shipments that are
       - sales (TRANSACTION_CODE == "S")
       - to buyers that dispense to patients (pharmacies, practitioners, hospitals)
       - not buprenorphine (EXCLUDE_BUPRENORPHINE; mainly an addiction-treatment
-        drug with a debated MME factor; rerun with it included as a robustness check)
+        drug with a debated MME factor). mme_total_incl_bup keeps it, for a
+        robustness check from the same run.
     MME = active ingredient grams x 1000 x MME_Conversion_Factor, i.e. weight
     adjusted for drug strength, so different opioids can be added up.
 
@@ -32,10 +35,12 @@ from pathlib import Path
 
 import duckdb
 
+# Default location inside the project (dataset/raw/ is not tracked by Git because
+# .gitignore excludes *.parquet). Set ARCOS_SHIPMENTS_PARQUET to use another location.
 ARCOS_SHIPMENTS_PARQUET = Path(
     os.environ.get(
         "ARCOS_SHIPMENTS_PARQUET",
-        str(Path.home() / "Downloads" / "arcos_mme_selected_columns.parquet"),
+        "dataset/raw/arcos_mme_selected_columns.parquet",
     )
 ).expanduser()
 
@@ -101,7 +106,9 @@ def aggregate_arcos(parquet_path, exclude_buprenorphine=EXCLUDE_BUPRENORPHINE):
         )
 
     buyers = ", ".join(f"'{b}'" for b in DISPENSING_BUYERS)
-    drug_filter = "AND DRUG_NAME <> 'BUPRENORPHINE'" if exclude_buprenorphine else ""
+    # Buprenorphine is kept in the filtered rows so both totals (with and without
+    # it) come from one pass over the file; mme_total applies the exclusion.
+    main_drugs = "DRUG_NAME <> 'BUPRENORPHINE'" if exclude_buprenorphine else "TRUE"
 
     filtered = f"""
         SELECT *, YEAR(TRY_CAST(TRANSACTION_DATE AS DATE)) AS Year
@@ -109,7 +116,7 @@ def aggregate_arcos(parquet_path, exclude_buprenorphine=EXCLUDE_BUPRENORPHINE):
         WHERE TRANSACTION_CODE = 'S'
           AND BUYER_BUS_ACT IN ({buyers})
           AND BUYER_STATE <> 'AK'
-          {drug_filter}
+          AND DRUG_NAME IS NOT NULL
     """
 
     # Report shipments with unusable dates or MME. A handful are dropped (the full
@@ -126,8 +133,7 @@ def aggregate_arcos(parquet_path, exclude_buprenorphine=EXCLUDE_BUPRENORPHINE):
     assert missing_mme <= MAX_BAD_ROWS, f"{missing_mme:,} kept shipments have missing MME"
     filtered = f"SELECT * FROM ({filtered}) WHERE Year IS NOT NULL AND MME IS NOT NULL"
 
-    # SQL comparisons silently drop NULLs (e.g. DRUG_NAME <> 'BUPRENORPHINE'
-    # excludes NULL drug names), so count those sales to dispensing buyers
+    # Sales with a NULL drug name or buyer state are excluded above, so count them
     nulls = duckdb.sql(f"""
         SELECT SUM(CASE WHEN DRUG_NAME IS NULL THEN 1 ELSE 0 END),
                SUM(CASE WHEN BUYER_STATE IS NULL THEN 1 ELSE 0 END)
@@ -142,8 +148,11 @@ def aggregate_arcos(parquet_path, exclude_buprenorphine=EXCLUDE_BUPRENORPHINE):
     print(f"Kept shipments with negative MME: {neg[0]:,} (total {neg[1] or 0:,.0f} MME)")
 
     query = f"""
-        SELECT State_, arcos_county, Year, SUM(MME) AS mme_total, COUNT(*) AS n_shipments
-        FROM (SELECT BUYER_STATE AS State_, BUYER_COUNTY AS arcos_county, Year, MME
+        SELECT State_, arcos_county, Year,
+               SUM(MME) FILTER (WHERE {main_drugs}) AS mme_total,  -- NULL if only buprenorphine
+               SUM(MME) AS mme_total_incl_bup,
+               SUM(CASE WHEN {main_drugs} THEN 1 ELSE 0 END) AS n_shipments
+        FROM (SELECT BUYER_STATE AS State_, BUYER_COUNTY AS arcos_county, Year, MME, DRUG_NAME
               FROM ({filtered}))
         GROUP BY 1, 2, 3
         ORDER BY 1, 2, 3
@@ -154,7 +163,9 @@ def aggregate_arcos(parquet_path, exclude_buprenorphine=EXCLUDE_BUPRENORPHINE):
 def check(df):
     assert len(df) > 0, "No county-years after filtering"
     assert not df.duplicated(["State", "arcos_county", "Year"]).any(), "Duplicate county-years"
-    assert (df["mme_total"] >= 0).all(), "Negative MME totals"
+    assert (df["mme_total"].dropna() >= 0).all(), "Negative MME totals"
+    assert (df["mme_total_incl_bup"] >= 0).all(), "Negative MME totals (incl. buprenorphine)"
+    print(f"County-years with only buprenorphine (no main total): {df['mme_total'].isna().sum()}")
     assert "AK" not in set(df["State"]), "Alaska should be dropped"
     if os.environ.get("SKIP_YEAR_CHECK") != "1":  # only for testing on a sample
         assert set(df["Year"]) == EXPECTED_YEARS, (

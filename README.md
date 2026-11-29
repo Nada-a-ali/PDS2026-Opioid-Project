@@ -48,7 +48,8 @@ Run from the repository root, in this order:
    ```
    python mortality_pop.py
    ```
-3. **Aggregate ARCOS to county-years** (reads the parquet from `~/Downloads` by default):
+3. **Aggregate ARCOS to county-years.** By default this reads `dataset/raw/arcos_mme_selected_columns.parquet`
+   (not tracked by Git); set `ARCOS_SHIPMENTS_PARQUET` if the file is elsewhere:
    ```
    ARCOS_SHIPMENTS_PARQUET=path/to/arcos_mme_selected_columns.parquet python arcos_county_year.py
    ```
