@@ -1,9 +1,9 @@
 """Aggregate ARCOS shipments to total MME per county-year.
 
-Input:  the shipment-level parquet written by scripts/extract_opioid_columns_full.py
-        (one row per shipment, ~6 GB). Read from dataset/raw/ by default; set
+Input:  the shipment-level parquet written by 10_code/10_extract_opioid_columns_full.py
+        (one row per shipment, ~6 GB). Read from 20_intermediate_data/ by default; set
         ARCOS_SHIPMENTS_PARQUET to use another location.
-Output: dataset/intermediate/arcos_county_year.parquet
+Output: 20_intermediate_data/arcos_county_year.parquet
         columns: State, arcos_county, Year, mme_total, mme_total_incl_bup, n_shipments
         (mme_total_incl_bup includes buprenorphine, for a robustness check)
 
@@ -35,16 +35,16 @@ from pathlib import Path
 
 import duckdb
 
-# Default location inside the project (dataset/raw/ is not tracked by Git because
+# Default location inside the project (not tracked by Git because
 # .gitignore excludes *.parquet). Set ARCOS_SHIPMENTS_PARQUET to use another location.
 ARCOS_SHIPMENTS_PARQUET = Path(
     os.environ.get(
         "ARCOS_SHIPMENTS_PARQUET",
-        "dataset/raw/arcos_mme_selected_columns.parquet",
+        "20_intermediate_data/arcos_mme_selected_columns.parquet",
     )
 ).expanduser()
 
-OUTPUT = Path("dataset/intermediate/arcos_county_year.parquet")
+OUTPUT = Path("20_intermediate_data/arcos_county_year.parquet")
 
 # Buyers that dispense opioids to patients
 DISPENSING_BUYERS = [

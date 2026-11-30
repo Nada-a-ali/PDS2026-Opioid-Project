@@ -1,13 +1,13 @@
 """Merge population, overdose mortality, and ARCOS shipments into one county-year panel.
 
 Inputs:
-  - Population and mortality: dataset/intermediate/pop_full.parquet and
-    dataset/intermediate/mortality_wide.parquet, written by mortality_pop.py
+  - Population and mortality: 20_intermediate_data/pop_full.parquet and
+    20_intermediate_data/mortality_wide.parquet, written by 20_mortality_pop.py
     (run that script first).
-  - ARCOS county-year MME totals: dataset/intermediate/arcos_county_year.parquet,
-    built by arcos_county_year.py.
+  - ARCOS county-year MME totals: 20_intermediate_data/arcos_county_year.parquet,
+    built by 30_arcos_county_year.py.
 Output:
-  - dataset/final/analysis_county_year.parquet: one row per county-year,
+  - 20_intermediate_data/analysis_county_year.parquet: one row per county-year,
     2003-2015, every county except Alaska, with a flag for the population cutoff.
 
 Key decisions (documented for the memo appendix):
@@ -31,10 +31,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-POPULATION = Path("dataset/intermediate/pop_full.parquet")
-MORTALITY = Path("dataset/intermediate/mortality_wide.parquet")
-ARCOS_COUNTY_YEAR = Path("dataset/intermediate/arcos_county_year.parquet")
-OUTPUT = Path("dataset/final/analysis_county_year.parquet")
+POPULATION = Path("20_intermediate_data/pop_full.parquet")
+MORTALITY = Path("20_intermediate_data/mortality_wide.parquet")
+ARCOS_COUNTY_YEAR = Path("20_intermediate_data/arcos_county_year.parquet")
+OUTPUT = Path("20_intermediate_data/analysis_county_year.parquet")
 
 POP_CUTOFF = 100_000  # PROPOSED, to confirm with the team (see cutoff table)
 
@@ -60,7 +60,7 @@ MANUAL_COUNTY_FIXES = {
 # otherwise split one county into two half-series. Mapped to the newer name.
 # (Bedford city, VA merged into Bedford County in 2013 and simply ends in 2009;
 # it is far below the population cutoff, so it is left as is.)
-# (mortality_pop.py already unifies LaSalle Parish, LA as "La Salle Parish".)
+# (20_mortality_pop.py already unifies LaSalle Parish, LA as "La Salle Parish".)
 HARMONIZE_COUNTY_NAMES = {
     ("SD", "Shannon County"): "Oglala Lakota County",
 }
@@ -73,9 +73,9 @@ ALLOWED_RENAMED_FIPS = {
 # 1. Load population and mortality -------------------------------------------
 
 def load_population_and_mortality():
-    """Read the cleaned population and mortality tables from mortality_pop.py."""
+    """Read the cleaned population and mortality tables from 20_mortality_pop.py."""
     for f in (POPULATION, MORTALITY):
-        assert f.is_file(), f"{f} not found; run mortality_pop.py first"
+        assert f.is_file(), f"{f} not found; run 10_code/20_mortality_pop.py first"
     population = pd.read_parquet(POPULATION)
     mortality = pd.read_parquet(MORTALITY)
 

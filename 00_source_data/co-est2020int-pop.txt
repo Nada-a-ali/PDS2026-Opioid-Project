@@ -1,0 +1,5 @@
+co-est2020int-pop.xlsx
+
+U.S. Census Bureau, intercensal estimates of the resident population for counties,
+2010-2020. Used for population 2010-2015.
+Downloaded from the U.S. Census Bureau population estimates website.

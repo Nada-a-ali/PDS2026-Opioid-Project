@@ -1,0 +1,8 @@
+Source files kept locally (too large for Git; shared on the team OneDrive):
+
+arcos_all.zip
+  DEA ARCOS opioid shipment records, 2006-2019, as released by the Washington Post.
+
+US_VitalStatistics/Underlying Cause of Death, 2003.txt ... 2015.txt
+  CDC WONDER Underlying Cause of Death files (13 files, 2003-2015), drug overdose deaths
+  by county, with categories D1-D4. Counts under 10 are suppressed.

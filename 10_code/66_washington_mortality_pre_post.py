@@ -6,10 +6,10 @@ import statsmodels.api as sm
 # Analysis parameters
 START_YEAR = 2006
 END_YEAR = 2015
-POLICY_YEAR = 2010
+POLICY_YEAR = 2012
 
 # Load data
-df = pd.read_parquet("dataset/final/analysis_county_year.parquet")
+df = pd.read_parquet("20_intermediate_data/analysis_county_year.parquet")
 
 # Check that the required columns exist
 required_columns = [
@@ -35,15 +35,15 @@ assert df["deaths_per_100k"].dropna().ge(0).all(), "Negative mortality rates det
 
 # Use 2006-2015 because opioid shipment data are available for these years
 # Restrict analysis to counties meeting the 100,000 population cutoff
-fl = df[
-    (df["State"] == "FL")
+wa = df[
+    (df["State"] == "WA")
     & (df["above_pop_cutoff"])
     & (df["Year"].between(START_YEAR, END_YEAR))
 ].copy()
 
 # Calculate annual mean reported overdose mortality
 annual = (
-    fl.groupby("Year", as_index=False)["deaths_per_100k"]
+    wa.groupby("Year", as_index=False)["deaths_per_100k"]
     .mean()
     .rename(columns={"deaths_per_100k": "mean"})
 )
@@ -58,7 +58,7 @@ plt.scatter(
     zorder=3,
 )
 
-# Separate years before and after the 2010 policy
+# Separate years before and after the 2012 policy
 pre = annual[annual["Year"] < POLICY_YEAR]
 post = annual[annual["Year"] >= POLICY_YEAR]
 
@@ -70,7 +70,7 @@ for period, label, color in [
     years = period["Year"].to_numpy()
 
     # Use county observations to estimate the trend
-    rows = fl[fl["Year"].isin(years)].dropna(subset=["deaths_per_100k", "County"])
+    rows = wa[wa["Year"].isin(years)].dropna(subset=["deaths_per_100k", "County"])
 
     x = rows["Year"].to_numpy() - POLICY_YEAR
     X = sm.add_constant(x)
@@ -102,8 +102,8 @@ plt.axvline(POLICY_YEAR, linestyle="--", color="gray", label="Policy year")
 
 plt.xlabel("Year")
 plt.ylabel("Mean county overdose deaths per 100,000 residents")
-plt.title("Florida: Drug Overdose Mortality Before and After the 2010 Policy")
+plt.title("Washington: Drug Overdose Mortality Before and After the 2012 Policy")
 plt.legend()
 plt.tight_layout()
-plt.savefig("florida_mortality_pre_post.png", dpi=300, bbox_inches="tight")
+plt.savefig("30_results/figures/washington_mortality_pre_post.png", dpi=300, bbox_inches="tight")
 plt.show()

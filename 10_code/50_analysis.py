@@ -1,8 +1,9 @@
 """Pre-post and difference-in-differences analysis for Florida (2010) and Washington (2012).
 
-Input:  dataset/final/analysis_county_year.parquet (from merge_data.py)
-Output: outputs/figures/*.png  - diff-in-diff and pre-post plots with 95% CI bands
-        outputs/did_results.csv - regression estimates
+Input:  20_intermediate_data/analysis_county_year.parquet (from 40_merge_data.py)
+Output: 30_results/figures/*.png  - diff-in-diff and pre-post plots with 95% CI bands
+        30_results/*.csv - regression estimates, point-in-time effects,
+        robustness checks, mortality missingness
 
 Design (following the project handout):
   - Unit: county-year, counties with average population >= 100,000 (above_pop_cutoff).
@@ -34,9 +35,9 @@ import numpy as np
 import pandas as pd
 import statsmodels.formula.api as smf
 
-PANEL = Path("dataset/final/analysis_county_year.parquet")
-FIG_DIR = Path("outputs/figures")
-RESULTS = Path("outputs/did_results.csv")
+PANEL = Path("20_intermediate_data/analysis_county_year.parquet")
+FIG_DIR = Path("30_results/figures")
+RESULTS = Path("30_results/did_results.csv")
 
 YEARS = range(2006, 2016)
 
@@ -58,9 +59,9 @@ ALT_CONTROLS = {
     "FL": [["CO", "AZ", "CA"], ["PA", "MI", "OK", "CO", "AZ", "CA"]],
     "WA": [["MN", "UT", "WI"], ["CT", "MN", "MA", "UT", "WI"]],
 }
-ROBUSTNESS = Path("outputs/did_robustness.csv")
-POINT_IN_TIME = Path("outputs/did_point_in_time.csv")
-MISSINGNESS = Path("outputs/mortality_missingness.csv")
+ROBUSTNESS = Path("30_results/did_robustness.csv")
+POINT_IN_TIME = Path("30_results/did_point_in_time.csv")
+MISSINGNESS = Path("30_results/mortality_missingness.csv")
 ALT_CUTOFFS = [50_000, 150_000]
 
 OUTCOMES = {

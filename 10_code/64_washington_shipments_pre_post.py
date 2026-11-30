@@ -9,7 +9,7 @@ END_YEAR = 2015
 POLICY_YEAR = 2012
 
 # Load data
-df = pd.read_parquet("dataset/final/analysis_county_year.parquet")
+df = pd.read_parquet("20_intermediate_data/analysis_county_year.parquet")
 
 # Check that the required columns exist
 required_columns = [
@@ -107,5 +107,5 @@ plt.ylabel("Mean county opioid shipments (MME per capita)")
 plt.title("Washington: Opioid Shipments Before and After the 2012 Policy")
 plt.legend()
 plt.tight_layout()
-plt.savefig("washington_shipments_pre_post.png", dpi=300, bbox_inches="tight")
+plt.savefig("30_results/figures/washington_shipments_pre_post.png", dpi=300, bbox_inches="tight")
 plt.show()

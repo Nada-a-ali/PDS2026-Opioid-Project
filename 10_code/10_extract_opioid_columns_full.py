@@ -1,8 +1,8 @@
 """Extract ARCOS shipment columns directly from a ZIP archive, in batches.
 
 By default, input and output files use project-relative paths:
-- Input: data/raw/arcos_all.zip
-- Output: data/processed/arcos_mme_selected_columns.parquet
+- Input: 00_source_data/arcos_all.zip
+- Output: 20_intermediate_data/arcos_mme_selected_columns.parquet
 
 Set ARCOS_INPUT_ZIP and ARCOS_OUTPUT_PARQUET environment variables
 to override these default locations.
@@ -26,14 +26,14 @@ PROJECT_DIR = SCRIPT_DIR.parent
 INPUT_ZIP = Path(
     os.environ.get(
         "ARCOS_INPUT_ZIP",
-        str(PROJECT_DIR / "data" / "raw" / "arcos_all.zip"),
+        str(PROJECT_DIR / "00_source_data" / "arcos_all.zip"),
     )
 ).expanduser()
 
 OUTPUT_PARQUET = Path(
     os.environ.get(
         "ARCOS_OUTPUT_PARQUET",
-        str(PROJECT_DIR / "data" / "processed" / "arcos_mme_selected_columns.parquet"),
+        str(PROJECT_DIR / "20_intermediate_data" / "arcos_mme_selected_columns.parquet"),
     )
 ).expanduser()
 

@@ -1,0 +1,5 @@
+co-est00int-tot.csv
+
+U.S. Census Bureau, intercensal estimates of the resident population for counties,
+2000-2010 (county totals). Used for population 2003-2009.
+Downloaded from the U.S. Census Bureau population estimates website.

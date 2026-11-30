@@ -6,10 +6,10 @@ import statsmodels.api as sm
 # Analysis parameters
 START_YEAR = 2006
 END_YEAR = 2015
-POLICY_YEAR = 2012
+POLICY_YEAR = 2010
 
 # Load data
-df = pd.read_parquet("dataset/final/analysis_county_year.parquet")
+df = pd.read_parquet("20_intermediate_data/analysis_county_year.parquet")
 
 # Check that the required columns exist
 required_columns = [
@@ -18,7 +18,7 @@ required_columns = [
     "Year",
     "fips",
     "above_pop_cutoff",
-    "deaths_per_100k",
+    "mme_per_capita",
 ]
 
 assert set(required_columns).issubset(
@@ -30,22 +30,24 @@ assert not df.duplicated(
     subset=["fips", "Year"]
 ).any(), "Duplicate county-year observations detected."
 
-# Check that reported mortality rates are non-negative
-assert df["deaths_per_100k"].dropna().ge(0).all(), "Negative mortality rates detected."
+# Check that opioid shipment values are non-negative
+assert (
+    df["mme_per_capita"].dropna().ge(0).all()
+), "Negative MME per capita values detected."
 
 # Use 2006-2015 because opioid shipment data are available for these years
 # Restrict analysis to counties meeting the 100,000 population cutoff
-wa = df[
-    (df["State"] == "WA")
+fl = df[
+    (df["State"] == "FL")
     & (df["above_pop_cutoff"])
     & (df["Year"].between(START_YEAR, END_YEAR))
 ].copy()
 
-# Calculate annual mean reported overdose mortality
+# Calculate annual mean opioid shipments
 annual = (
-    wa.groupby("Year", as_index=False)["deaths_per_100k"]
+    fl.groupby("Year", as_index=False)["mme_per_capita"]
     .mean()
-    .rename(columns={"deaths_per_100k": "mean"})
+    .rename(columns={"mme_per_capita": "mean"})
 )
 
 # Plot annual averages and separate pre/post linear trends
@@ -58,7 +60,7 @@ plt.scatter(
     zorder=3,
 )
 
-# Separate years before and after the 2012 policy
+# Separate years before and after the 2010 policy
 pre = annual[annual["Year"] < POLICY_YEAR]
 post = annual[annual["Year"] >= POLICY_YEAR]
 
@@ -70,12 +72,12 @@ for period, label, color in [
     years = period["Year"].to_numpy()
 
     # Use county observations to estimate the trend
-    rows = wa[wa["Year"].isin(years)].dropna(subset=["deaths_per_100k", "County"])
+    rows = fl[fl["Year"].isin(years)].dropna(subset=["mme_per_capita", "County"])
 
     x = rows["Year"].to_numpy() - POLICY_YEAR
     X = sm.add_constant(x)
 
-    model = sm.OLS(rows["deaths_per_100k"], X).fit(
+    model = sm.OLS(rows["mme_per_capita"], X).fit(
         cov_type="cluster",
         cov_kwds={"groups": rows["County"]},
     )
@@ -101,9 +103,9 @@ for period, label, color in [
 plt.axvline(POLICY_YEAR, linestyle="--", color="gray", label="Policy year")
 
 plt.xlabel("Year")
-plt.ylabel("Mean county overdose deaths per 100,000 residents")
-plt.title("Washington: Drug Overdose Mortality Before and After the 2012 Policy")
+plt.ylabel("Mean county opioid shipments (MME per capita)")
+plt.title("Florida: Opioid Shipments Before and After the 2010 Policy")
 plt.legend()
 plt.tight_layout()
-plt.savefig("washington_mortality_pre_post.png", dpi=300, bbox_inches="tight")
+plt.savefig("30_results/figures/florida_shipments_pre_post.png", dpi=300, bbox_inches="tight")
 plt.show()

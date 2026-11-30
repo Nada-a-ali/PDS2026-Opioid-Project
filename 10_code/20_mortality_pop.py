@@ -8,7 +8,7 @@ from pathlib import Path
 
 # Create file path
 mortality_files = [
-    Path(f"dataset/US_VitalStatistics/Underlying Cause of Death, {year}.txt")
+    Path(f"00_source_data/US_VitalStatistics/Underlying Cause of Death, {year}.txt")
     for year in range(2003, 2016)
 ]
 assert len(mortality_files) == 13, "Expected 13 mortality files!"
@@ -100,12 +100,12 @@ mortality_wide["County"] = mortality_wide["County"].replace(
 )
 
 # Export mortality dataset to Parquet
-mortality_wide.to_parquet("dataset/intermediate/mortality_wide.parquet", index=False)
+mortality_wide.to_parquet("20_intermediate_data/mortality_wide.parquet", index=False)
 
 # 2. Population Data
 # 2.1 Import population datasets
-pop_2009 = pd.read_csv("dataset/raw/co-est00int-tot.csv", encoding="latin1")
-pop_2015 = pd.read_excel("dataset/raw/co-est2020int-pop.xlsx", header=3)
+pop_2009 = pd.read_csv("00_source_data/co-est00int-tot.csv", encoding="latin1")
+pop_2015 = pd.read_excel("00_source_data/co-est2020int-pop.xlsx", header=3)
 
 # 2.2 Clean 2000 - 2009 population data and selected only relevant columns
 # Only keep necessary column and select county level dataset (SUMLEV = 50)
@@ -244,7 +244,7 @@ pop_full = pop_full.sort_values(["STNAME", "County", "Year"]).reset_index(drop=T
 print(f"Total observations after appending population data: {pop_full.shape}")
 
 # Export full population dataset to Parquet
-pop_full.to_parquet("dataset/intermediate/pop_full.parquet", index=False)
+pop_full.to_parquet("20_intermediate_data/pop_full.parquet", index=False)
 
 # 4. Merge between mortality and population data
 mortality_pop = mortality_wide.merge(
@@ -280,4 +280,4 @@ print("Unique State-County-Year combinations in population:", pop_full[["State",
 print("Unique State-County-Year combinations in merged data:", mortality_pop[["State", "County", "Year"]].drop_duplicates().shape[0])
 
 # Export merged mortality and population dataset to Parquet
-mortality_pop.to_parquet("dataset/intermediate/mortality_pop.parquet", index=False)
+mortality_pop.to_parquet("20_intermediate_data/mortality_pop.parquet", index=False)
