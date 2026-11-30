@@ -40,6 +40,14 @@ RESULTS = Path("outputs/did_results.csv")
 
 YEARS = range(2006, 2016)
 
+# Control states (rationale also in the memo, Section 3 and Appendix A6):
+#   - their pre-policy trends in both outcomes were among the closest to the
+#     policy state's, and
+#   - they did not pass comparable pain-clinic ("pill mill") laws in the same period.
+# Excluded: Texas and Louisiana (pain-clinic laws during the study period) and
+# Georgia (possible spillover from Florida's crackdown; its pain clinics rose
+# sharply after 2010). Parallel trends are checked by the "Pre-policy slope gap"
+# estimate, and ALT_CONTROLS re-runs everything with other control groups.
 POLICIES = {
     "FL": {"name": "Florida", "policy_year": 2010, "controls": ["PA", "MI", "OK"]},
     "WA": {"name": "Washington", "policy_year": 2012, "controls": ["CT", "MN", "MA"]},
@@ -63,6 +71,33 @@ OUTCOMES = {
 # Validated two-color palette (blue = policy state, orange = controls);
 # controls are also dashed so the groups don't rely on color alone
 COLORS = {"treated": "#257de0", "control": "#f47230"}
+
+
+# 0. Input checks ----------------------------------------------------------------
+
+REQUIRED_COLUMNS = ["State", "County", "Year", "Population", "avg_population",
+                    "above_pop_cutoff", *OUTCOMES]
+
+
+def validate_panel(panel):
+    """Stop early if the merged panel is not what the analysis expects."""
+    missing = [c for c in REQUIRED_COLUMNS if c not in panel.columns]
+    assert not missing, f"Panel is missing required columns: {missing}"
+    dupes = panel.duplicated(["State", "County", "Year"]).sum()
+    assert dupes == 0, f"{dupes} duplicate county-years in the panel"
+    assert (panel["Population"] > 0).all(), "Non-positive population"
+    rate_cols = list(OUTCOMES) + [c for c in ["mme_per_capita_incl_bup"] if c in panel.columns]
+    for col in rate_cols:
+        values = panel[col].dropna()  # missing = not reported, allowed
+        assert np.isfinite(values).all(), f"{col} has infinite values"
+        assert (values >= 0).all(), f"{col} has negative values"
+    states = set(POLICIES) | {s for cfg in POLICIES.values() for s in cfg["controls"]} \
+        | {s for groups in ALT_CONTROLS.values() for g in groups for s in g}
+    absent = states - set(panel["State"])
+    assert not absent, f"States missing from the panel: {sorted(absent)}"
+    years = set(panel["Year"])
+    assert set(YEARS) <= years, f"Panel is missing years: {sorted(set(YEARS) - years)}"
+    print(f"Panel checks passed: {len(panel):,} county-years")
 
 
 # 1. Sample ----------------------------------------------------------------------
@@ -233,6 +268,7 @@ def plot(sample, outcome, state, groups, path, title):
 
 def main():
     panel = pd.read_parquet(PANEL)
+    validate_panel(panel)
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     results = []
 
