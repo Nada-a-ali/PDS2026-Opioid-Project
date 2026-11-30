@@ -1,0 +1,111 @@
+import pandas as pd
+import matplotlib.pyplot as plt
+import numpy as np
+import statsmodels.api as sm
+
+# Analysis parameters
+START_YEAR = 2006
+END_YEAR = 2015
+POLICY_YEAR = 2010
+
+# Load data
+df = pd.read_parquet("dataset/final/analysis_county_year.parquet")
+
+# Check that the required columns exist
+required_columns = [
+    "State",
+    "County",
+    "Year",
+    "fips",
+    "above_pop_cutoff",
+    "mme_per_capita",
+]
+
+assert set(required_columns).issubset(
+    df.columns
+), "Missing required columns in the dataset."
+
+# Check that each county has only one observation per year
+assert not df.duplicated(
+    subset=["fips", "Year"]
+).any(), "Duplicate county-year observations detected."
+
+# Check that opioid shipment values are non-negative
+assert (
+    df["mme_per_capita"].dropna().ge(0).all()
+), "Negative MME per capita values detected."
+
+# Use 2006-2015 because opioid shipment data are available for these years
+# Restrict analysis to counties meeting the 100,000 population cutoff
+fl = df[
+    (df["State"] == "FL")
+    & (df["above_pop_cutoff"])
+    & (df["Year"].between(START_YEAR, END_YEAR))
+].copy()
+
+# Calculate annual mean opioid shipments
+annual = (
+    fl.groupby("Year", as_index=False)["mme_per_capita"]
+    .mean()
+    .rename(columns={"mme_per_capita": "mean"})
+)
+
+# Plot annual averages and separate pre/post linear trends
+plt.figure(figsize=(9, 5))
+
+plt.scatter(
+    annual["Year"],
+    annual["mean"],
+    label="Mean across counties",
+    zorder=3,
+)
+
+# Separate years before and after the 2010 policy
+pre = annual[annual["Year"] < POLICY_YEAR]
+post = annual[annual["Year"] >= POLICY_YEAR]
+
+# Fit a separate linear trend for each period
+for period, label, color in [
+    (pre, "Pre-policy trend", "tab:blue"),
+    (post, "Post-policy trend", "tab:orange"),
+]:
+    years = period["Year"].to_numpy()
+
+    # Use county observations to estimate the trend
+    rows = fl[fl["Year"].isin(years)].dropna(subset=["mme_per_capita", "County"])
+
+    x = rows["Year"].to_numpy() - POLICY_YEAR
+    X = sm.add_constant(x)
+
+    model = sm.OLS(rows["mme_per_capita"], X).fit(
+        cov_type="cluster",
+        cov_kwds={"groups": rows["County"]},
+    )
+
+    # Predict the fitted trend for each year
+    X_pred = sm.add_constant(years - POLICY_YEAR)
+    fitted = model.predict(X_pred)
+
+    # Calculate uncertainty around the fitted trend
+    covariance = np.asarray(model.cov_params())
+    se = np.sqrt(np.sum((X_pred @ covariance) * X_pred, axis=1))
+
+    plt.plot(years, fitted, label=label, color=color)
+
+    plt.fill_between(
+        years,
+        fitted - 1.96 * se,
+        fitted + 1.96 * se,
+        color=color,
+        alpha=0.2,
+    )
+
+plt.axvline(POLICY_YEAR, linestyle="--", color="gray", label="Policy year")
+
+plt.xlabel("Year")
+plt.ylabel("Mean county opioid shipments (MME per capita)")
+plt.title("Florida: Opioid Shipments Before and After the 2010 Policy")
+plt.legend()
+plt.tight_layout()
+plt.savefig("florida_shipments_pre_post.png", dpi=300, bbox_inches="tight")
+plt.show()
