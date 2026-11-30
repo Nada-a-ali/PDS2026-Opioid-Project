@@ -3,12 +3,44 @@ import matplotlib.pyplot as plt
 import numpy as np
 import statsmodels.api as sm
 
+# Analysis parameters
+START_YEAR = 2006
+END_YEAR = 2015
+POLICY_YEAR = 2012
+
 # Load data
 df = pd.read_parquet("dataset/final/analysis_county_year.parquet")
 
-# Select Washington counties above the population cutoff
+# Check that the required columns exist
+required_columns = [
+    "State",
+    "County",
+    "Year",
+    "fips",
+    "above_pop_cutoff",
+    "mme_per_capita",
+]
+
+assert set(required_columns).issubset(
+    df.columns
+), "Missing required columns in the dataset."
+
+# Check that each county has only one observation per year
+assert not df.duplicated(
+    subset=["fips", "Year"]
+).any(), "Duplicate county-year observations detected."
+
+# Check that opioid shipment values are non-negative
+assert (
+    df["mme_per_capita"].dropna().ge(0).all()
+), "Negative MME per capita values detected."
+
+# Use 2006-2015 because opioid shipment data are available for these years
+# Restrict analysis to counties meeting the 100,000 population cutoff
 wa = df[
-    (df["State"] == "WA") & (df["above_pop_cutoff"]) & (df["Year"].between(2006, 2015))
+    (df["State"] == "WA")
+    & (df["above_pop_cutoff"])
+    & (df["Year"].between(START_YEAR, END_YEAR))
 ].copy()
 
 # Calculate annual mean opioid shipments
@@ -24,13 +56,13 @@ plt.figure(figsize=(9, 5))
 plt.scatter(
     annual["Year"],
     annual["mean"],
-    label="Annual mean",
+    label="Mean across counties",
     zorder=3,
 )
 
 # Separate years before and after the 2012 policy
-pre = annual[annual["Year"] < 2012]
-post = annual[annual["Year"] >= 2012]
+pre = annual[annual["Year"] < POLICY_YEAR]
+post = annual[annual["Year"] >= POLICY_YEAR]
 
 # Fit a separate linear trend for each period
 for period, label, color in [
@@ -42,7 +74,7 @@ for period, label, color in [
     # Use county observations to estimate the trend
     rows = wa[wa["Year"].isin(years)].dropna(subset=["mme_per_capita", "County"])
 
-    x = rows["Year"].to_numpy() - 2012
+    x = rows["Year"].to_numpy() - POLICY_YEAR
     X = sm.add_constant(x)
 
     model = sm.OLS(rows["mme_per_capita"], X).fit(
@@ -51,7 +83,7 @@ for period, label, color in [
     )
 
     # Predict the fitted trend for each year
-    X_pred = sm.add_constant(years - 2012)
+    X_pred = sm.add_constant(years - POLICY_YEAR)
     fitted = model.predict(X_pred)
 
     # Calculate uncertainty around the fitted trend
@@ -68,10 +100,10 @@ for period, label, color in [
         alpha=0.2,
     )
 
-plt.axvline(2012, linestyle="--", color="gray", label="Policy year")
+plt.axvline(POLICY_YEAR, linestyle="--", color="gray", label="Policy year")
 
 plt.xlabel("Year")
-plt.ylabel("MME per capita")
+plt.ylabel("Mean county opioid shipments (MME per capita)")
 plt.title("Washington: Opioid Shipments Before and After the 2012 Policy")
 plt.legend()
 plt.tight_layout()
