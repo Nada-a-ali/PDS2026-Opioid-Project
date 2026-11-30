@@ -1,0 +1,9 @@
+state,group,period,n,missing_share
+FL,controls,post,342,0.09941520467836257
+FL,controls,pre,228,0.16666666666666666
+FL,policy state,post,198,0.03535353535353535
+FL,policy state,pre,132,0.07575757575757576
+WA,controls,post,116,0.08620689655172414
+WA,controls,pre,174,0.20114942528735633
+WA,policy state,post,48,0.0
+WA,policy state,pre,72,0.0
