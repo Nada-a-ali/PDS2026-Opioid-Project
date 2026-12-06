@@ -18,8 +18,9 @@ Design (following the project handout):
           FE absorbing the treated-group intercept.
   - Caveat: policies vary at the state level, but with only 4 states per comparison,
     state-clustered SEs are unreliable; county-clustered SEs may overstate precision.
-  - Plots: separate linear fits before and after the policy for the policy state
-    and the controls, with 95% confidence bands (handout requirement).
+  - Plots: separate lowess fits before and after the policy for the policy state
+    and the controls, with 95% confidence bands from a county bootstrap
+    (handout requirement: plots include standard-error bands).
 
 One reusable set of functions runs every state/outcome combination; control
 states are set in POLICIES (proposed, to confirm with the team).
@@ -34,6 +35,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import statsmodels.formula.api as smf
+from statsmodels.nonparametric.smoothers_lowess import lowess
 
 PANEL = Path("20_intermediate_data/analysis_county_year.parquet")
 FIG_DIR = Path("30_results/figures")
@@ -216,15 +218,37 @@ def pre_post(sample, outcome):
 
 # 3. Plots -----------------------------------------------------------------------
 
-def fit_line(data, outcome, x_range):
-    """Linear fit of outcome on rel_year with a 95% confidence band."""
+LOWESS_FRAC = 0.8      # share of the period's points used for each local fit
+N_BOOT = 500           # bootstrap draws for the confidence bands
+RNG_SEED = 720
+
+
+def fit_line(data, outcome, x_range, seed=RNG_SEED):
+    """Lowess fit of outcome on rel_year with a 95% confidence band.
+
+    The band comes from a county-level bootstrap: counties are resampled with
+    replacement (keeping all their years together, like the county-clustered
+    regressions) and the lowess curve is refit on each draw.
+    """
     d = data.dropna(subset=[outcome])
-    model = smf.ols(f"{outcome} ~ rel_year", data=d).fit(
-        cov_type="cluster", cov_kwds={"groups": d["county_id"]}
-    )
-    grid = pd.DataFrame({"rel_year": np.linspace(x_range[0], x_range[1], 50)})
-    pred = model.get_prediction(grid).summary_frame(alpha=0.05)
-    return grid["rel_year"], pred["mean"], pred["mean_ci_lower"], pred["mean_ci_upper"]
+    grid = np.linspace(x_range[0], x_range[1], 50)
+
+    def smooth(df):
+        return lowess(df[outcome], df["rel_year"], frac=LOWESS_FRAC, it=0, xvals=grid)
+
+    mean = smooth(d)
+    by_county = {c: g for c, g in d.groupby("county_id")}
+    counties = np.array(list(by_county))
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _ in range(N_BOOT):
+        pick = rng.choice(counties, size=len(counties), replace=True)
+        boot = pd.concat([by_county[c] for c in pick])
+        if boot["rel_year"].nunique() < 2:
+            continue
+        draws.append(smooth(boot))
+    lo, hi = np.nanpercentile(np.vstack(draws), [2.5, 97.5], axis=0)
+    return grid, mean, lo, hi
 
 
 def plot(sample, outcome, state, groups, path, title):
@@ -258,7 +282,7 @@ def plot(sample, outcome, state, groups, path, title):
         ax.spines[side].set_visible(False)
     ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2)
     fig.text(0.01, 0.01, "Dots: unweighted yearly means of counties in the sample (average population >= 100,000).\n"
-             "Lines: linear fits with 95% confidence bands (SEs clustered by county).",
+             "Lines: lowess fits, fit separately before and after the policy, with 95% bands (county bootstrap).",
              fontsize=7, color="#666666")
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     fig.savefig(path)
