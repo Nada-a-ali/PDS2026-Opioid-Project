@@ -1,7 +1,7 @@
 import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
-import statsmodels.api as sm
+from statsmodels.nonparametric.smoothers_lowess import lowess
 
 # Analysis parameters
 START_YEAR = 2006
@@ -48,7 +48,7 @@ annual = (
     .rename(columns={"deaths_per_100k": "mean"})
 )
 
-# Plot annual averages and separate pre/post linear trends
+# Plot annual averages and separate pre/post lowess curves
 plt.figure(figsize=(9, 5))
 
 plt.scatter(
@@ -62,41 +62,39 @@ plt.scatter(
 pre = annual[annual["Year"] < POLICY_YEAR]
 post = annual[annual["Year"] >= POLICY_YEAR]
 
-# Fit a separate linear trend for each period
+# Fit a separate lowess curve for each period, with a 95% band from a
+# county bootstrap (resample counties with replacement, keeping each county's
+# years together, and refit the curve on each draw)
+LOWESS_FRAC = 0.8
+N_BOOT = 500
+rng = np.random.default_rng(720)
+
 for period, label, color in [
-    (pre, "Pre-policy trend", "tab:blue"),
-    (post, "Post-policy trend", "tab:orange"),
+    (pre, "Pre-policy trend (lowess)", "tab:blue"),
+    (post, "Post-policy trend (lowess)", "tab:orange"),
 ]:
     years = period["Year"].to_numpy()
+    grid = np.linspace(years.min(), years.max(), 50)
 
-    # Use county observations to estimate the trend
+    # Use county observations to estimate the curve
     rows = fl[fl["Year"].isin(years)].dropna(subset=["deaths_per_100k", "County"])
 
-    x = rows["Year"].to_numpy() - POLICY_YEAR
-    X = sm.add_constant(x)
+    def smooth(data):
+        return lowess(data["deaths_per_100k"], data["Year"], frac=LOWESS_FRAC, it=0, xvals=grid)
 
-    model = sm.OLS(rows["deaths_per_100k"], X).fit(
-        cov_type="cluster",
-        cov_kwds={"groups": rows["County"]},
-    )
+    fitted = smooth(rows)
 
-    # Predict the fitted trend for each year
-    X_pred = sm.add_constant(years - POLICY_YEAR)
-    fitted = model.predict(X_pred)
+    by_county = {c: g for c, g in rows.groupby("County")}
+    counties = np.array(list(by_county))
+    draws = []
+    for _ in range(N_BOOT):
+        boot = pd.concat([by_county[c] for c in rng.choice(counties, size=len(counties))])
+        if boot["Year"].nunique() >= 2:
+            draws.append(smooth(boot))
+    lower, upper = np.nanpercentile(np.vstack(draws), [2.5, 97.5], axis=0)
 
-    # Calculate uncertainty around the fitted trend
-    covariance = np.asarray(model.cov_params())
-    se = np.sqrt(np.sum((X_pred @ covariance) * X_pred, axis=1))
-
-    plt.plot(years, fitted, label=label, color=color)
-
-    plt.fill_between(
-        years,
-        fitted - 1.96 * se,
-        fitted + 1.96 * se,
-        color=color,
-        alpha=0.2,
-    )
+    plt.plot(grid, fitted, label=label, color=color)
+    plt.fill_between(grid, lower, upper, color=color, alpha=0.2)
 
 plt.axvline(POLICY_YEAR, linestyle="--", color="gray", label="Policy year")
 
