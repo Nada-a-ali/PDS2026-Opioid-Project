@@ -1,7 +1,8 @@
 """Pre-post and difference-in-differences analysis for Florida (2010) and Washington (2012).
 
 Input:  20_intermediate_data/analysis_county_year.parquet (from 40_merge_data.py)
-Output: 30_results/figures/*.png  - diff-in-diff and pre-post plots with 95% CI bands
+Output: 30_results/figures/*.png  - diff-in-diff and pre-post plots with 95% CI bands,
+        including did_combined.png (all four diff-in-diff panels in one 2x2 figure)
         30_results/*.csv - regression estimates, point-in-time effects,
         robustness checks, mortality missingness
 
@@ -251,8 +252,12 @@ def fit_line(data, outcome, x_range, seed=RNG_SEED):
     return grid, mean, lo, hi
 
 
-def plot(sample, outcome, state, groups, path, title):
-    fig, ax = plt.subplots(figsize=(7, 4.6), dpi=150)
+FIG_NOTE = ("Dots: unweighted yearly means of counties in the sample (average population >= 100,000).\n"
+            "Lines: lowess fits, fit separately before and after the policy, with 95% bands (county bootstrap).")
+
+
+def draw(ax, sample, outcome, groups, title):
+    """Draw one policy-state panel (fits, bands, yearly means) on the given axes."""
     lo_year, hi_year = sample["rel_year"].min(), sample["rel_year"].max()
 
     for group, label in groups:
@@ -281,10 +286,28 @@ def plot(sample, outcome, state, groups, path, title):
     for side in ["top", "right"]:
         ax.spines[side].set_visible(False)
     ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2)
-    fig.text(0.01, 0.01, "Dots: unweighted yearly means of counties in the sample (average population >= 100,000).\n"
-             "Lines: lowess fits, fit separately before and after the policy, with 95% bands (county bootstrap).",
-             fontsize=7, color="#666666")
+
+
+def plot(sample, outcome, state, groups, path, title):
+    fig, ax = plt.subplots(figsize=(7, 4.6), dpi=150)
+    draw(ax, sample, outcome, groups, title)
+    fig.text(0.01, 0.01, FIG_NOTE, fontsize=7, color="#666666")
     fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def plot_grid(panels, path):
+    """Combine the four diff-in-diff panels into one 2x2 figure for the memo.
+
+    panels: list of (sample, outcome, groups, title) in reading order
+    (row 1 = Florida, row 2 = Washington; left = shipments, right = deaths).
+    """
+    fig, axes = plt.subplots(2, 2, figsize=(11, 8), dpi=200)
+    for ax, (sample, outcome, groups, title) in zip(axes.flat, panels):
+        draw(ax, sample, outcome, groups, title)
+    fig.text(0.01, 0.01, FIG_NOTE, fontsize=8, color="#666666")
+    fig.tight_layout(rect=(0, 0.04, 1, 1), h_pad=2.5)
     fig.savefig(path)
     plt.close(fig)
 
@@ -297,6 +320,7 @@ def main():
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     results = []
 
+    grid_panels = []
     for state, cfg in POLICIES.items():
         sample = prepare_sample(panel, state, cfg["policy_year"], cfg["controls"])
         controls = ", ".join(cfg["controls"])
@@ -315,13 +339,16 @@ def main():
             print(pd.concat([did, pp])[["estimate", "coef", "se", "p_value"]]
                   .round(3).to_string(index=False))
 
-            plot(sample, outcome, state,
-                 [("treated", cfg["name"]), ("control", f"Controls ({controls})")],
+            did_groups = [("treated", cfg["name"]), ("control", f"Controls ({controls})")]
+            plot(sample, outcome, state, did_groups,
                  FIG_DIR / f"{state}_{outcome}_did.png",
                  f"{cfg['name']}: {label}, policy state vs. controls")
+            grid_panels.append((sample, outcome, did_groups, f"{cfg['name']}: {label}"))
             plot(sample, outcome, state, [("treated", cfg["name"])],
                  FIG_DIR / f"{state}_{outcome}_prepost.png",
                  f"{cfg['name']}: {label}, before vs. after (pre-post)")
+
+    plot_grid(grid_panels, FIG_DIR / "did_combined.png")
 
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
     pd.concat(results).to_csv(RESULTS, index=False)
